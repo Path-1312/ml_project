@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Single Photon Image Reconstruction | Path Bhimani</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <meta property="og:url" content="https://path-1312.github.io/ml_project/" />
+  <link rel="canonical" href="https://path-1312.github.io/ml_project/" />
+</head>
+<body>
+
+  <!-- ───── NAV ───── -->
+  <nav class="navbar" id="navbar">
+    <div class="nav-brand">
+      <span class="nav-icon">⚛</span>
+      <span>SinglePhoton</span>
+    </div>
+    <button class="nav-toggle" id="navToggle" aria-label="Toggle menu">☰</button>
+    <ul class="nav-links" id="navLinks">
+      <li><a href="#problem">Problem</a></li>
+      <li><a href="#data">Data</a></li>
+      <li><a href="#preprocessing">Preprocessing</a></li>
+      <li><a href="#methods">Methods</a></li>
+      <li><a href="#evaluation">Evaluation</a></li>
+      <li><a href="#results">Results</a></li>
+      <li><a href="#errors">Errors & Limits</a></li>
+      <li><a href="#conclusion">Conclusion</a></li>
+      <li><a href="#reproduce">Reproduce</a></li>
+    </ul>
+  </nav>
+
+  <!-- ───── HERO ───── -->
+  <header class="hero" id="top">
+    <div class="hero-bg"></div>
+    <div class="photon-particles" id="particles"></div>
+    <div class="hero-content">
+      <h1>Single Photon<br/><span class="gradient-text">Image Reconstruction</span></h1>
+      <p class="hero-sub">Deep learning image reconstruction pipeline for the Single Photon Challenge: from statistical frame averaging and CNNs to U-Net and our proposed <strong>Attention-Residual U-Net</strong> with residual blocks and attention-gated skip connections.</p>
+      <div class="hero-stats">
+        <div class="stat-pill"><span class="stat-num">4</span><span class="stat-lbl">Models</span></div>
+        <div class="stat-pill"><span class="stat-num">50</span><span class="stat-lbl">Training Epochs</span></div>
+        <div class="stat-pill"><span class="stat-num">384</span><span class="stat-lbl">Input Channels</span></div>
+        <div class="stat-pill"><span class="stat-num">800²</span><span class="stat-lbl">Resolution</span></div>
+      </div>
+      <a href="#problem" class="btn-primary">Explore Project ↓</a>
+    </div>
+  </header>
+
+  <!-- ───── MAIN ───── -->
+  <main>
+
+    <!-- 1. PROBLEM -->
+    <section id="problem" class="section">
+      <div class="container">
+        <div class="section-label">01 · Problem Formulation</div>
+        <h2 class="section-title">What are we solving?</h2>
+        <div class="two-col">
+          <div>
+            <p>In extremely low-light environments, conventional cameras fail — far too few photons reach the sensor to form a usable image. <strong>Single-photon detectors</strong> can sense individual photons, but the resulting data is <em>extremely sparse and noisy</em>.</p>
+            <p style="margin-top:1rem;">Our goal: train a deep learning model to convert these sparse photon measurements into clean, high-quality RGB images.</p>
+            <div class="math-box">
+              Sparse Photon Measurements
+              <span class="math-arrow">─── Deep Learning ──→</span>
+              Reconstructed RGB Image
+            </div>
+            <div class="info-cards">
+              <div class="info-card">
+                <div class="info-icon">🎯</div>
+                <div>
+                  <strong>Target</strong>
+                  <p>Clean 800×800 RGB image (3 channels, pixel values in [0,1])</p>
+                </div>
+              </div>
+              <div class="info-card">
+                <div class="info-icon">⏱</div>
+                <div>
+                  <strong>Prediction Time</strong>
+                  <p>At inference, only the photon measurement tensor is available — no ground truth</p>
+                </div>
+              </div>
+              <div class="info-card">
+                <div class="info-icon">⚠</div>
+                <div>
+                  <strong>Limits of the Claim</strong>
+                  <p>Results are specific to the challenge dataset and photon count regime; generalization to other sensors may differ</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="pipeline-visual">
+            <div class="pipe-step pipe-input">
+              <div class="pipe-icon">📡</div>
+              <div class="pipe-label">Photon Sensor</div>
+              <div class="pipe-sub">Raw .npy measurements<br/>Sparse &amp; noisy</div>
+            </div>
+            <div class="pipe-arrow">↓</div>
+            <div class="pipe-step pipe-process">
+              <div class="pipe-icon">🧠</div>
+              <div class="pipe-label">Deep Learning Model</div>
+              <div class="pipe-sub">CNN / U-Net / Attn-Res U-Net</div>
+            </div>
+            <div class="pipe-arrow">↓</div>
+            <div class="pipe-step pipe-output">
+              <div class="pipe-icon">🖼</div>
+              <div class="pipe-label">Reconstructed Image</div>
+              <div class="pipe-sub">Clean 800×800 RGB .png</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. DATA -->
+    <section id="data" class="section section-alt">
+      <div class="container">
+        <div class="section-label">02 · Data Understanding</div>
+        <h2 class="section-title">Dataset Overview</h2>
+        <p class="section-intro">We used the <strong>Single Photon Challenge dataset</strong> from <a href="https://singlephotonchallenge.com" target="_blank" rel="noopener" style="color:var(--accent)">singlephotonchallenge.com</a>. The working data consists of scene folders pairing sparse photon cubes (<code>.npy</code>) with clean RGB targets (<code>.png</code>).</p>
+
+        <div class="data-grid">
+          <div class="data-card">
+            <div class="data-card-title">📦 Raw Measurements</div>
+            <div class="data-card-body">
+              <div class="data-row"><span>Format</span><code>.npy</code></div>
+              <div class="data-row"><span>Shape</span><code>(1024, 800, 100, 3)</code></div>
+              <div class="data-row"><span>Frames</span><code>1024 temporal frames</code></div>
+              <div class="data-row"><span>Spatial</span><code>800 × 800 pixels</code></div>
+              <div class="data-row"><span>Channels</span><code>100 × 3 (width-wise bitpacked)</code></div>
+            </div>
+          </div>
+          <div class="data-card">
+            <div class="data-card-title">🖼 Ground Truth</div>
+            <div class="data-card-body">
+              <div class="data-row"><span>Format</span><code>.png</code></div>
+              <div class="data-row"><span>Organization</span><code>one or more files per scene</code></div>
+              <div class="data-row"><span>Channels</span><code>RGB (3 channels)</code></div>
+              <div class="data-row"><span>Resolution</span><code>800 × 800</code></div>
+              <div class="data-row"><span>Role</span><code>Clean RGB reconstruction target</code></div>
+              <div class="data-row"><span>Pixel Range</span><code>[0, 255] → normalized [0,1]</code></div>
+            </div>
+          </div>
+          <div class="data-card">
+            <div class="data-card-title">🗂 Split</div>
+            <div class="data-card-body">
+              <div class="data-row"><span>Working subset</span><code>First 50 sorted scene folders</code></div>
+              <div class="data-row"><span>Our local split</span><code>47 train / 3 held-out (from 50)</code></div>
+              <div class="data-row"><span>Split Level</span><code>Scene-level (no leakage)</code></div>
+            </div>
+          </div>
+          <div class="data-card">
+            <div class="data-card-title">⚠ Quality Notes</div>
+            <div class="data-card-body">
+              <ul class="quality-list">
+                <li>Extreme sparsity — most pixels are zero (no photon detected)</li>
+                <li>Poisson noise inherent to single-photon detection</li>
+                <li>Packed bit encoding in raw <code>.npy</code> files requires unpacking</li>
+                <li>The scripts use the first matching <code>.npy</code> and <code>.png</code> in each scene</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-info" style="margin-top:1.5rem;">
+          <strong>What one row represents:</strong> one scene folder provides one training or evaluation example: its selected photon cube is decoded into 128 RGB frames, concatenated into a 384-channel input tensor, and paired with one clean 800×800 RGB target image.
+        </div>
+
+        <div class="shape-visual">
+          <h3>Tensor Dimension Journey</h3>
+          <div class="shape-flow">
+            <div class="shape-box">
+              <div class="shape-label">Raw .npy</div>
+              <div class="shape-dims">(1024, 800, 100, 3)</div>
+              <div class="shape-desc">Temporal × Spatial × Packed × Color</div>
+            </div>
+            <div class="shape-arrow">→</div>
+            <div class="shape-box">
+              <div class="shape-label">After Preprocessing</div>
+              <div class="shape-dims">(128, 800, 800, 3)</div>
+              <div class="shape-desc">Last 128 frames · unpacked to 800</div>
+            </div>
+            <div class="shape-arrow">→</div>
+            <div class="shape-box shape-final">
+              <div class="shape-label">Model Input</div>
+              <div class="shape-dims">(384, 800, 800)</div>
+              <div class="shape-desc">128 × 3 channels in PyTorch format</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. PREPROCESSING -->
+    <section id="preprocessing" class="section">
+      <div class="container">
+        <div class="section-label">03 · Preprocessing</div>
+        <h2 class="section-title">From Photon Counts to Model Input</h2>
+        <p class="section-intro">Preprocessing transforms the raw 4-D bit-packed arrays into 384-channel tensors. The choices preserve the encoded photon detections, keep the temporal input fixed, and place photon and target values on a common <code>[0, 1]</code> scale.</p>
+
+        <div class="steps-timeline">
+          <div class="step">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <h4>Frame Selection</h4>
+              <p>Select the <strong>last 128 frames</strong> from the 1024-frame temporal dimension. This fixes the model input size while using the temporal portion selected by the training scripts.</p>
+              <pre><code>frames = raw_data[-128:, :, :, :]  # (128, 800, 100, 3)</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <h4>Bit Unpacking</h4>
+              <p>Each entry in the 100-element axis is a packed byte holding 8 binary photon-detection flags. All three training scripts use <code>np.unpackbits</code> to recover the 800-pixel width instead of treating packed bytes as ordinary spatial pixels.</p>
+              <pre><code>unpacked = np.unpackbits(frames, axis=2)  # (128, 800, 800, 3)</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <h4>Reshape for PyTorch</h4>
+              <p>Convert each RGB frame to channel-first format and concatenate the 128 frames along the channel axis. This exposes the temporal observations to a 384-channel convolutional input.</p>
+              <pre><code># (128, 800, 800, 3) → (384, 800, 800)
+tensor = unpacked.transpose(0, 3, 1, 2)  # (128, 3, 800, 800)
+tensor = tensor.reshape(384, 800, 800)</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-num">4</div>
+            <div class="step-body">
+              <h4>Normalization</h4>
+              <p>Each decoded photon frame is converted to float and divided by 255. Ground-truth PNG values are divided by 255 to map to <code>[0, 1]</code>.</p>
+              <pre><code>frame = frame.astype(np.float32)
+frame = frame / 255.0
+gt = gt_image.astype(np.float32) / 255.0</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. METHODS -->
+    <section id="methods" class="section section-alt">
+      <div class="container">
+        <div class="section-label">04 · Baseline &amp; Methods</div>
+        <h2 class="section-title">Architectures &amp; Methodology</h2>
+        <p class="section-intro">From traditional statistical photon estimation to deep convolutional networks, our proposed architecture is an <strong>Attention-Residual U-Net</strong> with residual blocks and attention-gated skip connections.</p>
+
+        <div class="arch-tabs">
+          <div class="tab-buttons">
+            <button class="tab-btn" data-tab="naive">Naive Baseline</button>
+            <button class="tab-btn" data-tab="baseline">CNN</button>
+            <button class="tab-btn" data-tab="unet">U-Net</button>
+            <button class="tab-btn active" data-tab="attnres">Attn-Res U-Net (Proposed ⭐)</button>
+          </div>
+
+          <!-- TAB 1: NAIVE BASELINE -->
+          <div class="tab-content" id="tab-naive">
+            <div class="arch-layout">
+              <div class="arch-desc">
+                <h3>Naive Sum Baseline (256 Frames)</h3>
+                <p>Early photon-limited imaging relies on statistical reconstruction techniques such as temporal frame averaging and sensor response inversion. In our evaluation, we implemented the <strong>Naive Sum baseline</strong> using 256 accumulated frames.</p>
+                <ul>
+                  <li><strong>Frame Accumulation:</strong> Selects the last 256 temporal frames (<code>batch_size = 256</code>) and uncompresses bits: <code>pc = np.unpackbits(pc[-256:], axis=2)</code>.</li>
+                  <li><strong>Normalized Average:</strong> Computes the mean photon intensity: <code>im = pc.sum(axis=0) / 256</code>.</li>
+                  <li><strong>Camera Response Inversion:</strong> Converts single-photon camera counts to linear RGB via <code>spc_avg_to_rgb(im, factor=0.5)</code> from <code>visionsim.emulate.spc</code>.</li>
+                  <li><strong>Tonemapping:</strong> Maps linear RGB to display sRGB color space via <code>linearrgb_to_srgb(im)</code> from <code>visionsim.utils.color</code>.</li>
+                  <li><strong>Benchmark Score:</strong> Achieves an <strong>Average PSNR of 20.955 dB</strong> and <strong>SSIM of 0.2924</strong> across the 3 test scenes.</li>
+                </ul>
+                <div class="arch-assumption">
+                  <strong>Comparison note:</strong> This baseline uses 256 accumulated frames, whereas the learned models use 128 frames. Its results are therefore a descriptive reference rather than a controlled architecture-only ablation.
+                </div>
+              </div>
+              <div class="arch-diagram">
+                <div class="arch-flow">
+                  <div class="arch-block input-block">(256, 800, 100, 3)<br/>Raw .npy measurements</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block conv-block">np.unpackbits &rarr; (256, 800, 800, 3)<br/>pc.sum(axis=0) / 256</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block conv-block">spc_avg_to_rgb(im, factor=0.5)<br/>linearrgb_to_srgb(im) tonemapping</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block output-block">Reconstructed RGB (3, 800, 800)<br/>PSNR: 20.95 dB | SSIM: 0.2924</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: CNN -->
+          <div class="tab-content" id="tab-baseline">
+            <div class="arch-layout">
+              <div class="arch-desc">
+                <h3>Convolutional Neural Network (CNN)</h3>
+                <p>A multi-layer feed-forward CNN mapping noisy photon channels directly to clean RGB pixels. CNNs extract localized spatial features across stacked receptive fields.</p>
+                <ul>
+                  <li>Input: 384 channels &rarr; Sequential Conv2D layers &rarr; 3-channel RGB</li>
+                  <li>Plain feed-forward hierarchy without skip pathways</li>
+                  <li><strong>Benchmark Score:</strong> Achieves an <strong>Average PSNR of 26.517 dB</strong> and <strong>SSIM of 0.7607</strong> across the 3 test scenes (a +5.56 dB and +0.468 SSIM gain over Naive Sum).</li>
+                </ul>
+                <div class="arch-assumption">
+                  <strong>Limitation:</strong> While convolutions learn spatial denoising filters effectively, the absence of encoder-decoder multiscale pooling and skip pathways prevents the plain CNN from capturing long-range contextual relationships.
+                </div>
+              </div>
+              <div class="arch-diagram">
+                <div class="arch-flow">
+                  <div class="arch-block input-block">(384, 800, 800)<br/>Input Tensor</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block conv-block">Stacked Conv2D Layers<br/>(384 &rarr; 256 &rarr; 128 &rarr; 64 &rarr; 32)</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block output-block">(3, 800, 800) RGB Output<br/>PSNR: 26.52 dB | SSIM: 0.7607</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: U-NET -->
+          <div class="tab-content" id="tab-unet">
+            <div class="arch-layout">
+              <div class="arch-desc">
+                <h3>U-Net Architecture</h3>
+                <p>An encoder-decoder network featuring direct skip connections between opposing stages. The contracting path captures contextual representations, while the symmetric expanding path enables precise localization.</p>
+                <ul>
+                  <li><strong>Encoder:</strong> Convolutions + Max-Pooling downsampling</li>
+                  <li><strong>Skip Connections:</strong> Transfer spatial high-resolution features across the bottleneck</li>
+                  <li><strong>Decoder:</strong> Transposed convolutions with feature concatenation</li>
+                </ul>
+                <div class="arch-assumption">
+                  <strong>Why appropriate:</strong> Skip connections mitigate the spatial information loss caused by single-photon sparsity and pooling operations.
+                </div>
+              </div>
+              <div class="arch-diagram">
+                <div class="arch-flow unet-flow">
+                  <div class="arch-block input-block">(384, 800, 800)</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block enc-block">Encoder Stages (Downsampling)</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block bottle-block">Bottleneck Latent Representation</div>
+                  <div class="arch-conn">&uarr;</div>
+                  <div class="arch-block dec-block">Decoder Stages + Skip Concat &harr;</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block output-block">(3, 800, 800) Output</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: ATTENTION RESIDUAL U-NET (PROPOSED ARCHITECTURE) -->
+          <div class="tab-content active" id="tab-attnres">
+            <div class="arch-layout">
+              <div class="arch-desc">
+                <h3>Attention Residual U-Net <span style="color:var(--accent3);font-size:0.85rem;font-weight:700;">(Proposed Model)</span></h3>
+                <p>Our proposed architecture integrates <strong>residual blocks</strong> and <strong>attention-gated skip connections</strong> in a three-level encoder-decoder.</p>
+                <ul>
+                  <li><strong>Residual Unit:</strong> two convolutions with ReLU activations and an identity or 1&times;1 projection shortcut when channel dimensions differ.</li>
+                  <li><strong>Encoder Hierarchy:</strong> 3 stages (128 &rarr; 256 &rarr; 512 channels) followed by 2&times;2 Max-Pooling.</li>
+                  <li><strong>Bottleneck:</strong> One residual block with 1024 channels at H/8 &times; W/8 resolution.</li>
+                  <li><strong>Attention-Gated Decoder:</strong> Transposed convolutions (1024 &rarr; 512 &rarr; 256 &rarr; 128) with spatial attention maps &alpha; = &sigma;(&psi;(ReLU(W<sub>g</sub>g + W<sub>x</sub>x))).</li>
+                  <li><strong>Output Layer:</strong> 1&times;1 convolution mapping 128 channels to 3-channel RGB.</li>
+                </ul>
+                <div class="arch-assumption">
+                  <strong>Core Insight:</strong> Residual shortcuts support feature refinement, while attention gates reweight encoder features before decoder concatenation.
+                </div>
+              </div>
+              <div class="arch-diagram">
+                <div class="arch-flow">
+                  <div class="arch-block input-block">(384, H, W) Input</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block enc-block">Enc 1: ResBlock 128 ch &rarr; MaxPool</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block enc-block">Enc 2: ResBlock 256 ch &rarr; MaxPool</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block enc-block">Enc 3: ResBlock 512 ch &rarr; MaxPool</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block bottle-block">Bottleneck: ResBlock (1024 ch)</div>
+                  <div class="arch-conn">&uarr;</div>
+                  <div class="arch-block dec-block">Dec: TransConv + Attention Skip + ResBlock</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block conv-block">Conv 1&times;1 (128 &rarr; 3 ch)</div>
+                  <div class="arch-conn">↓</div>
+                  <div class="arch-block output-block">Sigmoid RGB output (3, H, W)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Loss Functions & Optimization -->
+        <div class="loss-section">
+          <h3>Loss Formulation &amp; Training Strategy</h3>
+          <p>Each training sample is supervised with pixel, structural, and perceptual losses:</p>
+          <div class="loss-eq">&Lscr; = 0.7 &middot; &Lscr;<sub>L1</sub> + 0.2 &middot; (1 - SSIM) + 0.1 &middot; &Lscr;<sub>VGG</sub></div>
+          <div class="loss-cards">
+            <div class="loss-card">
+              <div class="loss-name">&Lscr;<sub>L1</sub> Pixel Loss (0.7)</div>
+              <div class="loss-purpose">Measures pixel-wise absolute difference between prediction and ground truth. Provides strong, monotonic gradients for baseline intensity reconstruction.</div>
+            </div>
+            <div class="loss-card">
+              <div class="loss-name">(1 − SSIM) Structural Loss (0.2)</div>
+              <div class="loss-purpose">Converts the TorchMetrics SSIM score into a minimizable loss using <code>1 − SSIM</code>, encouraging luminance, contrast, and structural agreement.</div>
+            </div>
+            <div class="loss-card">
+              <div class="loss-name">&Lscr;<sub>VGG</sub> Perceptual Loss (0.1)</div>
+              <div class="loss-purpose">Extracts deep feature differences from a pre-trained VGG-16 (up to layer 16, frozen, ImageNet normalized). Enforces natural edges and semantic textures.</div>
+            </div>
+          </div>
+
+          <!-- Optimization Details -->
+          <div class="info-cards" style="margin-top:2rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); display:grid;">
+            <div class="info-card">
+              <div class="info-icon">⚙</div>
+              <div>
+                <strong>Optimizer: Adam</strong>
+                <p>Adam optimizer with learning rate &eta; = 1&times;10<sup>-4</sup>. Gradients are clipped to a maximum norm of 1.0 before each update.</p>
+              </div>
+            </div>
+            <div class="info-card">
+              <div class="info-icon">🔁</div>
+              <div>
+                <strong>Training Schedule</strong>
+                <p>Training runs for 50 epochs with a fixed learning rate of 1&times;10<sup>-4</sup>; no learning-rate scheduler is applied.</p>
+              </div>
+            </div>
+            <div class="info-card">
+              <div class="info-icon">🧮</div>
+              <div>
+                <strong>Precision</strong>
+                <p>Training uses standard PyTorch floating-point operations without automatic mixed precision or GradScaler.</p>
+              </div>
+            </div>
+            <div class="info-card">
+              <div class="info-icon">📊</div>
+              <div>
+                <strong>Logging &amp; Evaluation</strong>
+                <p>The average training loss is printed after every epoch. The final model is evaluated on the three held-out scenes after training; no checkpoints are saved by the script.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. EVALUATION -->
+    <section id="evaluation" class="section">
+      <div class="container">
+        <div class="section-label">05 · Evaluation Design</div>
+        <h2 class="section-title">How We Measured Success</h2>
+
+        <div class="eval-grid">
+          <div class="eval-card eval-card-split">
+            <h4>Split Strategy</h4>
+            <div class="split-card-layout">
+              <p>We selected the first 50 scenes after sorting the dataset folders, then used the first 3 scenes (<code>scenes[:3]</code>) as held-out evaluation data and the remaining 47 scenes (<code>scenes[3:]</code>) for training. The split is scene-level, so every file from a scene stays in the same partition.</p>
+              <div class="split-stats" aria-label="47 training scenes and 3 held-out scenes">
+                <div class="split-stat split-stat-train">
+                  <strong>47</strong>
+                  <span>Training scenes · 94%</span>
+                </div>
+                <div class="split-stat split-stat-test">
+                  <strong>3</strong>
+                  <span>Held-out scenes · 6%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="eval-card">
+            <h4>Metrics</h4>
+            <div class="metric-list">
+              <div class="metric-item">
+                <div class="metric-heading">
+                  <div class="metric-name">PSNR</div>
+                  <div class="metric-formula">10 · log₁₀(MAX² / MSE)</div>
+                </div>
+                <div class="metric-note">Higher is better. Pixel-level reconstruction fidelity, reported in dB.</div>
+                <code class="metric-code">peak_signal_noise_ratio</code>
+              </div>
+              <div class="metric-item">
+                <div class="metric-heading">
+                  <div class="metric-name">SSIM</div>
+                  <div class="metric-formula">Structural Similarity Index</div>
+                </div>
+                <div class="metric-note">Higher is better. Plain single-scale similarity with <code>channel_axis=2</code> and <code>data_range=1.0</code>.</div>
+                <code class="metric-code">structural_similarity</code>
+              </div>
+            </div>
+          </div>
+          <div class="eval-card">
+            <h4>Why These Metrics?</h4>
+            <p>PSNR measures pixel-level reconstruction fidelity, while SSIM measures luminance, contrast, and structural agreement. Together they provide the two quantitative measures implemented in the evaluation code.</p>
+            <p style="margin-top:0.75rem;">Each held-out scene is evaluated independently after inference. The scripts report per-scene PSNR and SSIM and display the reconstructed image alongside the ground truth.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. RESULTS (INTERACTIVE) -->
+    <section id="results" class="section section-alt">
+      <div class="container">
+        <div class="section-label">06 · Results</div>
+        <h2 class="section-title">Model Comparison</h2>
+        <p class="section-intro">Compare the four architectures across PSNR and SSIM on our held-out test scenes. All values are the three-scene averages from the supplied predictions. Use the metric buttons, scene selector, and model selectors to inspect the comparison; exposure controls change display brightness only, not the reported metrics.</p>
+
+        <!-- Interactive Chart -->
+        <div class="chart-controls">
+          <button class="chart-btn active" data-metric="psnr">PSNR (dB)</button>
+          <button class="chart-btn" data-metric="ssim">SSIM</button>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="modelChart" height="300"></canvas>
+        </div>
+
+        <!-- Architecture Comparison Slider (INTERACTIVE ELEMENT) -->
+        <div class="interaction-section">
+          <h3>🔬 Interactive: Output Inspection &amp; Model Comparison</h3>
+          <p>Inspect and compare model reconstructions against the clean Ground Truth across the three held-out test scenes (<code>attic</code>, <code>bachelors-quarters</code>, <code>barbershop</code>). Ground Truth and Naive Sum are loaded directly from our high-resolution Kaggle test evaluation!</p>
+          
+          <div class="compare-toolbar">
+            <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+              <label for="sceneSelect" style="font-weight:600; font-size:0.9rem; color:var(--accent);">Select Held-out Test Scene:</label>
+              <select id="sceneSelect" class="arch-select" style="min-width:260px;">
+                <option value="attic" selected>Scene 1: attic (PSNR: 21.769 dB, SSIM: 0.3077)</option>
+                <option value="bachelors">Scene 2: bachelors-quarters (PSNR: 22.152 dB, SSIM: 0.2611)</option>
+                <option value="barbershop">Scene 3: barbershop (PSNR: 18.943 dB, SSIM: 0.3085)</option>
+              </select>
+            </div>
+
+            <!-- Brightness / Contrast booster for low-light scenes -->
+            <div class="exposure-controls">
+              <span class="exposure-label">💡 Exposure:</span>
+              <button type="button" class="exposure-btn active" data-exp="normal">Normal</button>
+              <button type="button" class="exposure-btn" data-exp="boost">+35% Boost</button>
+              <button type="button" class="exposure-btn" data-exp="high">High Contrast</button>
+            </div>
+          </div>
+
+          <div class="compare-controls">
+            <select id="leftArch" class="arch-select">
+              <option value="gt">Ground Truth (Clean PNG)</option>
+              <option value="naive">Naive Sum (256 frames)</option>
+              <option value="cnn" selected>CNN</option>
+              <option value="unet">U-Net</option>
+              <option value="attnres">Attn-Res U-Net (Proposed ⭐)</option>
+            </select>
+            <span class="vs-badge">vs</span>
+            <select id="rightArch" class="arch-select">
+              <option value="gt">Ground Truth (Clean PNG)</option>
+              <option value="naive">Naive Sum (256 frames)</option>
+              <option value="cnn">CNN</option>
+              <option value="unet">U-Net</option>
+              <option value="attnres" selected>Attn-Res U-Net (Proposed ⭐)</option>
+            </select>
+          </div>
+
+          <!-- Side by Side Panel (Metrics outside the image container for complete visibility) -->
+          <div class="compare-panel">
+            <div class="compare-side">
+              <div class="compare-label" id="leftLabel">CNN</div>
+              <div class="compare-img-wrap">
+                <img id="leftImg" src="assets/results/attic_cnn.png" alt="Left architecture output" class="compare-img"/>
+              </div>
+              <div class="compare-stats-bar">
+                <span class="overlay-metric" id="leftPSNR">PSNR: 28.41 dB</span>
+                <span class="overlay-metric" id="leftSSIM">SSIM: 0.7470</span>
+              </div>
+            </div>
+
+            <div class="compare-divider">
+              <div class="divider-line"></div>
+              <div class="divider-badge">Compare</div>
+              <div class="divider-line"></div>
+            </div>
+
+            <div class="compare-side">
+              <div class="compare-label" id="rightLabel">Attn-Res U-Net (Proposed ⭐)</div>
+              <div class="compare-img-wrap">
+                <img id="rightImg" src="assets/placeholder_gen.svg" alt="Right architecture output" class="compare-img"/>
+              </div>
+              <div class="compare-stats-bar">
+                <span class="overlay-metric" id="rightPSNR">PSNR: — dB</span>
+                <span class="overlay-metric" id="rightSSIM">SSIM: —</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Direct 3-Scene Gallery -->
+          <div style="margin-top:2.5rem; padding-top:2rem; border-top:1px solid var(--border);">
+            <h4>🖼 All Held-out Test Scenes (Ground Truth vs. Naive Sum vs. CNN vs. U-Net vs. Attn-Res)</h4>
+            <p style="color:var(--text-muted); font-size:0.88rem;">Side-by-side view of all three test scenes evaluated across Ground Truth, Naive Sum, CNN, U-Net, and Attention-Residual U-Net reconstruction.</p>
+            
+            <div class="scene-gallery-grid">
+              <!-- Card 1: Attic -->
+              <div class="scene-gallery-card">
+                <div class="scene-gallery-header">
+                  <span class="scene-gallery-title">Scene 1: attic</span>
+                  <span class="scene-gallery-badge">Attn-Res: 31.04 dB | 0.8370</span>
+                </div>
+                <div class="scene-gallery-body">
+                  <div class="scene-pair" style="grid-template-columns: 1fr 1fr;">
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/attic_gt.png" alt="attic ground truth" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label">Ground Truth</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/attic_naivesum.png" alt="attic naivesum" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label">Naive Sum (21.77 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/attic_cnn.png" alt="attic cnn" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent);">CNN (28.41 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/attic_unet.png" alt="attic U-Net prediction" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent3);">U-Net (29.82 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/attic_attnres.png" alt="attic Attention-Residual U-Net prediction" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent2);">Attn-Res (31.04 dB)</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 2: Bachelors Quarters -->
+              <div class="scene-gallery-card">
+                <div class="scene-gallery-header">
+                  <span class="scene-gallery-title">Scene 2: bachelors-quarters</span>
+                  <span class="scene-gallery-badge">Attn-Res: 31.80 dB | 0.8700</span>
+                </div>
+                <div class="scene-gallery-body">
+                  <div class="scene-pair" style="grid-template-columns: 1fr 1fr;">
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/bachelors_gt.png" alt="bachelors ground truth" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label">Ground Truth</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/bachelors_naivesum.png" alt="bachelors naivesum" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label">Naive Sum (22.15 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/bachelors_cnn.png" alt="bachelors cnn" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent);">CNN (27.48 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/bachelors_unet.png" alt="bachelors U-Net prediction" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent3);">U-Net (28.67 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/bachelors_attnres.png" alt="bachelors Attention-Residual U-Net prediction" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent2);">Attn-Res (31.80 dB)</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 3: Barbershop -->
+              <div class="scene-gallery-card">
+                <div class="scene-gallery-header">
+                  <span class="scene-gallery-title">Scene 3: barbershop</span>
+                  <span class="scene-gallery-badge">Attn-Res: 26.18 dB | 0.8150</span>
+                </div>
+                <div class="scene-gallery-body">
+                  <div class="scene-pair" style="grid-template-columns: 1fr 1fr;">
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/barbershop_gt.png" alt="barbershop ground truth" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label">Ground Truth</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/barbershop_naivesum.png" alt="barbershop naivesum" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label">Naive Sum (18.94 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/barbershop_cnn.png" alt="barbershop cnn" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent);">CNN (23.66 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/barbershop_unet.png" alt="barbershop U-Net prediction" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent3);">U-Net (23.99 dB)</span>
+                    </div>
+                    <div class="scene-thumb-wrap">
+                      <img src="assets/results/barbershop_attnres.png" alt="barbershop Attention-Residual U-Net prediction" class="scene-thumb-img compare-img" />
+                      <span class="scene-thumb-label" style="color:var(--accent2);">Attn-Res (26.18 dB)</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p class="placeholder-note" style="color:var(--accent3); margin-top:1.5rem;">✔ Visual results loaded for Ground Truth, Naive Sum, CNN, U-Net, and Attention-Residual U-Net.</p>
+        </div>
+
+        <!-- Results Table -->
+        <div class="results-table-wrap">
+          <h3>Numerical Results</h3>
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th>Architecture</th>
+                <th>PSNR (dB) &uarr;</th>
+                <th>SSIM &uarr;</th>
+                <th>Status / Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="baseline-row">
+                <td><strong>Naive Sum Baseline (256 frames)</strong></td>
+                <td><strong style="color:var(--accent);">20.955</strong></td>
+                <td><strong style="color:var(--accent);">0.2924</strong></td>
+                <td>Statistical Baseline Score</td>
+              </tr>
+              <tr class="baseline-row">
+                <td><strong>Convolutional Neural Network (CNN)</strong></td>
+                <td><strong style="color:var(--accent);">26.517</strong></td>
+                <td><strong style="color:var(--accent);">0.7607</strong></td>
+                <td>Deep Learning Baseline (+5.56 dB)</td>
+              </tr>
+              <tr>
+                <td>U-Net</td>
+                <td><strong style="color:var(--accent3);">27.493</strong></td>
+                <td><strong style="color:var(--accent3);">0.7863</strong></td>
+                <td>Encoder-Decoder with Skips</td>
+              </tr>
+              <tr class="best-row">
+                <td>Attn-Res U-Net ⭐</td>
+                <td><strong style="color:var(--accent3);">29.673</strong></td>
+                <td><strong style="color:var(--accent3);">0.8407</strong></td>
+                <td><strong>Proposed Model (Best)</strong></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="callout callout-info" style="margin-top:1.25rem;">
+            <strong>Reasoning from the comparison:</strong> the learned models improve over the statistical reference on both metrics. U-Net improves the CNN average from 26.517 to 27.493 dB and from 0.7607 to 0.7863 SSIM; the supplied Attention-Residual U-Net results are highest at 29.673 dB and 0.8407 SSIM. These comparisons describe the supplied three-scene results and do not isolate one architectural change at a time.
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. ERRORS & LIMITATIONS -->
+    <section id="errors" class="section">
+      <div class="container">
+        <div class="section-label">07 · Errors, Uncertainty &amp; Limitations</div>
+        <h2 class="section-title">What Can Go Wrong</h2>
+
+        <div class="error-grid">
+          <div class="error-card err-type">
+            <div class="err-icon">🔵</div>
+            <h4>Implementation Constraints</h4>
+            <ul>
+              <li>Each scene is loaded as one full 800×800 sample, so training requires substantial GPU memory</li>
+              <li>All three models use fixed division by 255 for decoded photon frames and clean PNG targets</li>
+              <li>VGG-16 perceptual loss requires downloading/loading frozen ImageNet weights before training</li>
+            </ul>
+          </div>
+          <div class="error-card err-limit">
+            <div class="err-icon">🟡</div>
+            <h4>Dataset Limitations</h4>
+            <ul>
+              <li>Only the first 50 sorted scene folders are used</li>
+              <li>The first 3 scenes are held out for evaluation, so reported metrics have high scene-to-scene variance</li>
+              <li>The scripts select the first matching <code>.npy</code> and <code>.png</code> file in each scene directory</li>
+            </ul>
+          </div>
+          <div class="error-card err-claim">
+            <div class="err-icon">🔴</div>
+            <h4>What We Cannot Claim</h4>
+            <ul>
+              <li>The scripts do not establish causal superiority because they do not run controlled ablations</li>
+              <li>Three held-out scenes are not sufficient to represent general deployment performance</li>
+              <li>PSNR and plain SSIM do not measure every aspect of perceptual quality</li>
+            </ul>
+          </div>
+          <div class="error-card err-type">
+            <div class="err-icon">📉</div>
+            <h4>Observed Error Pattern</h4>
+            <ul>
+              <li>Barbershop is the hardest displayed scene: Attention-Residual U-Net reaches 26.18 dB and 0.8150 SSIM, below its attic and bachelors-quarters results</li>
+              <li>Attention-Residual U-Net spans 26.18–31.80 dB across the three scenes, showing meaningful scene-level variation</li>
+              <li>The metrics identify where performance is weaker, but the scripts do not log per-pixel error maps or confidence intervals</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. CONCLUSION -->
+    <section id="conclusion" class="section section-alt">
+      <div class="container">
+        <div class="section-label">08 · Conclusion</div>
+        <h2 class="section-title">What We Found</h2>
+
+        <div class="conclusion-layout">
+          <div class="conclusion-main">
+            <p>Our training scripts reconstruct RGB images from the last 128 photon frames using three models: a plain CNN, a two-level U-Net, and an Attention-Residual U-Net.</p>
+            <p>The Attention-Residual U-Net combines residual blocks, attention-gated skip connections, and a three-level encoder-decoder. In the supplied three-scene results, it reports the strongest PSNR and SSIM values among the displayed models.</p>
+            <p>All three training scripts use the same composite objective: <strong>0.7 L1 + 0.2 (1 − SSIM) + 0.1 VGG perceptual loss</strong>, optimized with Adam at a fixed learning rate of 1×10<sup>−4</sup> for 50 epochs.</p>
+
+          </div>
+          <div class="conclusion-takeaways">
+            <h4>Key Takeaways</h4>
+            <div class="takeaway">
+              <span class="tk-num">01</span>
+              <span>Encoder-decoder skip connections provide direct access to higher-resolution features during reconstruction</span>
+            </div>
+            <div class="takeaway">
+              <span class="tk-num">02</span>
+              <span>All three models use <code>np.unpackbits</code> and divide decoded photon frames by 255 before forming the 384-channel input</span>
+            </div>
+            <div class="takeaway">
+              <span class="tk-num">03</span>
+              <span>Attention gates reweight encoder skip features before they are concatenated with decoder features</span>
+            </div>
+            <div class="takeaway">
+              <span class="tk-num">04</span>
+              <span>The weighted L1, SSIM, and VGG terms balance pixel, structural, and feature-level supervision</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. REPRODUCE -->
+    <section id="reproduce" class="section">
+      <div class="container">
+        <div class="section-label">09 · Reproduction Steps</div>
+        <h2 class="section-title">Reproduce Our Results</h2>
+        <p class="section-intro">The complete training and baseline scripts are available in the <a href="https://github.com/Path-1312/ml_project" target="_blank" rel="noopener" style="color:var(--accent)">repository</a>. The steps below specify data access, preprocessing, splitting, training, and evaluation.</p>
+
+        <div class="repro-steps">
+          <div class="repro-step">
+            <div class="repro-num">1</div>
+            <div class="repro-body">
+              <h4>Get the Data</h4>
+            <p>Place the dataset in a local directory or Kaggle input directory. Each scene directory must contain at least one photon cube (<code>.npy</code>) and one clean RGB image (<code>.png</code>):</p>
+            <pre><code># Expected organization
+data/
+  train/
+    &lt;scene_name&gt;/
+      &lt;photon_file&gt;.npy   # photon measurements, typically (1024, 800, 100, 3)
+      &lt;clean_file&gt;.png    # clean RGB target</code></pre>
+            </div>
+          </div>
+          <div class="repro-step">
+            <div class="repro-num">2</div>
+            <div class="repro-body">
+              <h4>Environment Setup</h4>
+              <pre><code>conda create -n spc python=3.10
+conda activate spc
+pip install torch torchvision numpy pillow matplotlib scikit-image torchmetrics</code></pre>
+            <p>All three training scripts also load pretrained VGG-16 ImageNet weights for the perceptual-loss term.</p>
+            </div>
+          </div>
+          <div class="repro-step">
+            <div class="repro-num">3</div>
+            <div class="repro-body">
+              <h4>Data Split</h4>
+              <pre><code>import os
+scenes = sorted(os.listdir(DATASET))[:50]
+test_scenes  = scenes[:3]   # held-out evaluation scenes
+train_scenes = scenes[3:]   # remaining training scenes</code></pre>
+              <div class="callout callout-info">
+              ℹ The split is deterministic and scene-level: 47 scenes are used for training and 3 scenes are evaluated after training.
+              </div>
+            </div>
+          </div>
+          <div class="repro-step">
+            <div class="repro-num">4</div>
+            <div class="repro-body">
+              <h4>Preprocess a Scene</h4>
+              <pre><code># Shared tensor layout in all model scripts
+photon = raw[-128:]
+
+# All three model scripts:
+photon = np.unpackbits(photon, axis=2)
+frames = [
+    frame.astype(np.float32) / 255.0
+    for frame in photon
+]
+
+# For every model:
+frames = [torch.from_numpy(frame).permute(2, 0, 1) for frame in frames]
+noisy = torch.cat(frames, dim=0).unsqueeze(0)  # (1, 384, 800, 800)
+clean = clean.astype(np.float32) / 255.0</code></pre>
+            </div>
+          </div>
+          <div class="repro-step">
+            <div class="repro-num">5</div>
+            <div class="repro-body">
+              <h4>Train a Model</h4>
+            <p>Set the <code>DATASET</code> constant in the selected script, then run one script at a time:</p>
+            <pre><code>python cnn_training.py
+python unet_training.py
+python attn_res_unet_training.py</code></pre>
+            <p>Each script trains for 50 epochs with Adam at <code>1e-4</code> and uses:</p>
+            <pre><code>loss = 0.7 * L1 + 0.2 * (1 - SSIM) + 0.1 * VGG</code></pre>
+            <p>The statistical reference is reproduced separately with <code>naive_baseline.py</code>. It uses the last 256 frames, requires the challenge's <code>visionsim</code> utilities, and reports the same PSNR/SSIM metrics.</p>
+            </div>
+          </div>
+          <div class="repro-step">
+            <div class="repro-num">6</div>
+            <div class="repro-body">
+              <h4>Inference &amp; Evaluation</h4>
+            <p>After the 50th epoch, each script evaluates the final in-memory model on the 3 held-out scenes. It computes PSNR and plain SSIM, then displays the ground-truth and prediction images.</p>
+            <pre><code>psnr = peak_signal_noise_ratio(clean_image, prediction_image, data_range=1.0)
+ssim = structural_similarity(
+    clean_image,
+    prediction_image,
+    channel_axis=2,
+    data_range=1.0,
+)</code></pre>
+            <div class="callout callout-info">
+              ℹ The scripts do not save checkpoints or provide a separate command-line inference tool; rerun the selected training script to reproduce its final evaluation.
+            </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ───── FOOTER ───── -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <span class="nav-icon">⚛</span> <strong>SinglePhoton</strong>
+        <p>Single Photon Image Reconstruction · ES 335 Project · 2026</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Path-1312/ml_project" target="_blank" rel="noopener">GitHub ↗</a>
+        <a href="https://singlephotonchallenge.com" target="_blank" rel="noopener">Dataset ↗</a>
+        <a href="#top">Back to top ↑</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/main.js"></script>
+</body>
+</html>

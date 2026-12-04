@@ -1,0 +1,35 @@
+name: Import website result images
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-assets.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-results:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out website
+        uses: actions/checkout@v4
+      - name: Download image results
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/SunayDESAI/ml_project/archive/refs/heads/main.zip -o /tmp/project-source.zip
+          unzip -q /tmp/project-source.zip 'ml_project-main/assets/results/*' -d /tmp/ml-source
+          mkdir -p assets/results
+          cp /tmp/ml-source/ml_project-main/assets/results/*.png assets/results/
+      - name: Add results to this repository
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/results
+          if ! git diff --cached --quiet; then
+            git commit -m 'Add local website result images'
+            git push
+          fi
