@@ -4,7 +4,7 @@ ES 335 course project: reconstruct clean RGB images from sparse single-photon me
 
 - **Website:** [path-1312.github.io/ml_project](https://path-1312.github.io/ml_project/)
 - **Repository:** [github.com/Path-1312/ml_project](https://github.com/Path-1312/ml_project)
-- **Project website maintained by:** Path Bhimani
+- **Website owner:** Path Bhimani
 
 ## Research question
 
